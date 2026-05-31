@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use ruff_notebook::CellOffsets;
-use ruff_python_ast::PySourceType;
-use ruff_python_ast::token::Tokens;
+use ruff_python_ast::token::{TokenKind, Tokens};
+use ruff_python_ast::{PySourceType, PythonVersion};
 use ruff_python_codegen::Stylist;
 use ruff_python_index::Indexer;
 
@@ -28,6 +28,7 @@ pub(crate) fn check_tokens(
     stylist: &Stylist,
     source_type: PySourceType,
     cell_offsets: Option<&CellOffsets>,
+    target_version: PythonVersion,
     context: &mut LintContext,
 ) {
     let comment_ranges = indexer.comment_ranges();
@@ -77,8 +78,49 @@ pub(crate) fn check_tokens(
         Rule::InvalidCharacterNul,
         Rule::InvalidCharacterZeroWidthSpace,
     ]) {
+        let mut interpolated_string_stack = Vec::new();
         for token in tokens {
-            pylint::rules::invalid_string_characters(context, token, locator);
+            let in_interpolated_element =
+                interpolated_string_stack.iter().any(|context| *context > 0);
+            let in_outer_interpolated_element = interpolated_string_stack
+                .iter()
+                .rev()
+                .skip(1)
+                .any(|context| *context > 0);
+            let is_interpolated_string_middle = matches!(
+                token.kind(),
+                TokenKind::FStringMiddle | TokenKind::TStringMiddle
+            );
+            let suppress_invalid_string_character_fix = target_version < PythonVersion::PY312
+                && (in_outer_interpolated_element
+                    || (in_interpolated_element && !is_interpolated_string_middle));
+
+            pylint::rules::invalid_string_characters(
+                context,
+                token,
+                locator,
+                suppress_invalid_string_character_fix,
+            );
+
+            match token.kind() {
+                TokenKind::FStringStart | TokenKind::TStringStart => {
+                    interpolated_string_stack.push(0usize);
+                }
+                TokenKind::FStringEnd | TokenKind::TStringEnd => {
+                    interpolated_string_stack.pop();
+                }
+                TokenKind::Lbrace => {
+                    if let Some(context) = interpolated_string_stack.last_mut() {
+                        *context += 1;
+                    }
+                }
+                TokenKind::Rbrace => {
+                    if let Some(context) = interpolated_string_stack.last_mut() {
+                        *context = context.saturating_sub(1);
+                    }
+                }
+                _ => {}
+            }
         }
     }
 

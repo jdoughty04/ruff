@@ -186,7 +186,12 @@ impl Violation for InvalidCharacterZeroWidthSpace {
 }
 
 /// PLE2510, PLE2512, PLE2513, PLE2514, PLE2515
-pub(crate) fn invalid_string_characters(context: &LintContext, token: &Token, locator: &Locator) {
+pub(crate) fn invalid_string_characters(
+    context: &LintContext,
+    token: &Token,
+    locator: &Locator,
+    suppress_fix: bool,
+) {
     let text = match token.kind() {
         // We can't use the `value` field since it's decoded and e.g. for f-strings removed a curly
         // brace that escaped another curly brace, which would gives us wrong column information.
@@ -239,7 +244,7 @@ pub(crate) fn invalid_string_characters(context: &LintContext, token: &Token, lo
             continue;
         };
 
-        if !token.unwrap_string_flags().is_raw_string() && !is_escaped {
+        if !token.unwrap_string_flags().is_raw_string() && !is_escaped && !suppress_fix {
             let edit = Edit::range_replacement(replacement.to_string(), range);
             diagnostic.set_fix(Fix::safe_edit(edit));
         }

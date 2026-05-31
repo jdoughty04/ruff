@@ -18,7 +18,8 @@ mod tests {
 
     use crate::settings::LinterSettings;
     use crate::settings::types::PreviewMode;
-    use crate::test::test_path;
+    use crate::source_kind::SourceKind;
+    use crate::test::{test_contents, test_path};
     use crate::{assert_diagnostics, assert_diagnostics_diff};
 
     #[test_case(Rule::SingledispatchMethod, Path::new("singledispatch_method.py"))]
@@ -285,6 +286,66 @@ mod tests {
             }
         );
         Ok(())
+    }
+
+    #[test]
+    fn invalid_characters_in_f_string_interpolation_py311() {
+        let source = "outer = f'\x08'\nexpr = f\"{'\x08'}\"\nformat_spec = f\"{1:\x08}\"\nnested = f\"{f'\x08'}\"\n";
+        let source_kind = SourceKind::Python {
+            code: source.to_string(),
+            is_stub: false,
+        };
+        let settings = LinterSettings::for_rule(Rule::InvalidCharacterBackspace)
+            .with_target_version(PythonVersion::PY311);
+
+        let (diagnostics, fixed) = test_contents(
+            &source_kind,
+            Path::new("invalid_characters_f_string_interpolation.py"),
+            &settings,
+        );
+
+        assert_eq!(diagnostics.len(), 4);
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.fix().is_some())
+                .count(),
+            2
+        );
+        assert_eq!(
+            fixed.source_code(),
+            "outer = f'\\b'\nexpr = f\"{'\x08'}\"\nformat_spec = f\"{1:\\b}\"\nnested = f\"{f'\x08'}\"\n"
+        );
+    }
+
+    #[test]
+    fn invalid_characters_in_f_string_interpolation_py312() {
+        let source = "outer = f'\x08'\nexpr = f\"{'\x08'}\"\nformat_spec = f\"{1:\x08}\"\nnested = f\"{f'\x08'}\"\n";
+        let source_kind = SourceKind::Python {
+            code: source.to_string(),
+            is_stub: false,
+        };
+        let settings = LinterSettings::for_rule(Rule::InvalidCharacterBackspace)
+            .with_target_version(PythonVersion::PY312);
+
+        let (diagnostics, fixed) = test_contents(
+            &source_kind,
+            Path::new("invalid_characters_f_string_interpolation.py"),
+            &settings,
+        );
+
+        assert_eq!(diagnostics.len(), 4);
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.fix().is_some())
+                .count(),
+            4
+        );
+        assert_eq!(
+            fixed.source_code(),
+            "outer = f'\\b'\nexpr = f\"{'\\b'}\"\nformat_spec = f\"{1:\\b}\"\nnested = f\"{f'\\b'}\"\n"
+        );
     }
 
     #[test]
